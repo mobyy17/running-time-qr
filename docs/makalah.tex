@@ -1,0 +1,527 @@
+\documentclass[10pt,conference,a4paper]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\scriptsize,columns=fullflexible,frame=none,xleftmargin=0pt}
+\newtheorem{proposition}{Proposition}
+
+\fancypagestyle{makalah}{\fancyhf{}\renewcommand{\headrulewidth}{0pt}%
+  \lfoot{\footnotesize\color{gray}Makalah IF2123 Aljabar Linier dan Geometri -- Teknik Informatika ITB -- Semester I Tahun 2026/2027}}
+
+\renewcommand\IEEEkeywordsname{Keywords}
+\makeatletter
+\def\section{\@startsection{section}{1}{\z@}{1.5ex plus 1.5ex minus 0.5ex}%
+{0.7ex plus 1ex minus 0ex}{\normalfont\fontsize{11}{13}\selectfont\centering\scshape}}
+\makeatother
+\begin{document}
+
+\title{\vspace{-0.8em}Predicting Personal Running Time on Bandung Routes Using Least-Squares Distance and Grade Models with QR Decomposition\vspace{-0.35em}}
+
+\author{{\fontsize{11}{12}\selectfont Muhammad Rafiif Ansyadya - 13525037}\\
+{\fontsize{11}{12}\selectfont\itshape Program Studi Teknik Informatika}\\
+{\fontsize{11}{12}\selectfont\itshape Sekolah Teknik Elektro dan Informatika}\\
+{\fontsize{11}{12}\selectfont\itshape Institut Teknologi Bandung, Jl. Ganesha 10 Bandung 40132, Indonesia}\\
+{\fontsize{11}{12}\selectfont\itshape \textcolor{blue}{\textsuperscript{1}\underline{13525037@std.stei.itb.ac.id}}, \textcolor{blue}{\textsuperscript{2}\underline{muhammadrafiifansyadya@gmail.com}}}\vspace{-0.6em}}
+
+\maketitle
+\thispagestyle{makalah}
+\pagestyle{makalah}
+
+\begin{abstract}
+This paper predicts the author's running time on Bandung routes from personal Strava data. Two models are fitted with least squares. The first is Riegel's formula $T = aD^b$, where $T$ is time, $D$ is distance, and $b$ is the fatigue exponent, fitted to best efforts from 400~m to 10~km. The second is a linear model of pace against road grade, fitted to 351 road segments of 100~m. Both systems are solved with Householder QR decomposition. The fitted exponent is $b = 1.188$, and each 1\% of grade adds about 8.5~s/km. On a 21.5~km run outside the data, the prediction was 3:04:30 against an actual moving time of 3:00:04.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Householder reflection, least squares, QR decomposition, running time prediction
+\end{IEEEkeywords}
+
+\section{Introduction}
+Before every long run I ask myself the same question: how long will this take? Running apps and online calculators answer it with one formula for everyone. The best known is Riegel's formula~\cite{riegel}, which scales a known race time to a new distance with an exponent of 1.06. That exponent was fitted to world records, so there is no reason to expect it to fit a student who runs a few times a week in Bandung.
+
+Bandung also has hills. The city slopes down from Dago in the north to the center, so the same distance can be faster or slower depending on the direction. A useful prediction should therefore depend on two things: the distance of the route and the grade along it.
+
+Both parts turn out to be linear algebra problems. After taking logarithms, Riegel's power law becomes a straight line, and fitting it to several best efforts is an overdetermined linear system. The effect of grade can be written in the same way, with one row per road segment. Both systems are solved in the least squares sense, and the tool I use for that is the QR decomposition.
+
+This paper asks three questions. How well does a power law fitted to my own best efforts describe my times, and how far is its exponent from 1.06? How much does road grade change my pace, and can my data support more than a linear effect? And how close is the combined prediction on a long run that was not used in fitting? The contributions are:
+\begin{itemize}
+\item A least squares formulation of both models, solved with a Householder QR decomposition that I wrote from scratch, with a worked $7\times 2$ example and standard errors taken directly from $R$.
+\item Fitted values for my own running: an exponent $b = 1.188$ (95\% interval 1.13 to 1.25) and about 8.5~s/km per 1\% grade from 351 road segments of 100~m, with checks on segment length, run intercepts, and leaving data out.
+\item An out-of-sample test on a 21.5~km run from ITB Ganesha to ITB Jatinangor, where the prediction of 3:04:30 was 2.5\% slower than the moving time of 3:00:04, and a comparison of classical Gram-Schmidt, modified Gram-Schmidt, and Householder on the real design matrices and on an ill-conditioned one.
+\end{itemize}
+
+Section~II reviews the linear algebra behind the method and the two running models. Section~III writes both models as least squares problems and works through one by hand. Section~IV describes the data and how it is prepared. Section~V gives the implementation, the experiments, and their analysis. Section~VI concludes.
+
+\section{Theoretical Background}
+\subsection{Vectors, Norm, and Orthogonality}
+A vector in $\mathbb{R}^n$ is an ordered list of $n$ real numbers $u=(u_1,u_2,\dots,u_n)$. The dot product of two vectors is $u\cdot v = u^Tv = u_1v_1+u_2v_2+\dots+u_nv_n$, and the norm, or length, of a vector is $\lVert u\rVert = \sqrt{u\cdot u}$~\cite{munirvektor}. Two vectors are orthogonal if $u\cdot v = 0$. The orthogonal projection of $u$ onto a nonzero vector $a$ is $\mathrm{proj}_a u = \frac{u\cdot a}{\lVert a\rVert^2}\,a$, and $u - \mathrm{proj}_a u$ is orthogonal to $a$~\cite{munirvektor,anton}. These three ideas, length, orthogonality, and projection, are all that least squares and the QR decomposition need.
+
+A square matrix $Q$ is orthogonal if its columns are orthonormal, that is, each column has norm 1 and every pair of columns is orthogonal. Then $Q^TQ = I$, so $Q^{-1}=Q^T$, and multiplying a vector by $Q$ does not change its norm, $\lVert Qx\rVert = \lVert x\rVert$~\cite{anton,munirqr}.
+
+\subsection{Matrices as Linear Transformations}
+An $m\times n$ matrix $A$ maps a vector $x\in\mathbb{R}^n$ to the vector $Ax\in\mathbb{R}^m$, and this map is linear, $A(\alpha u+\beta w)=\alpha Au+\beta Aw$. The column space of $A$ is the set of all vectors $Ax$, which is the span of the columns of $A$~\cite{anton}. A system $Ax=y$ has a solution only when $y$ lies in this column space. In this paper every model has more equations than unknowns, so in general $y$ is not in the column space, and the best we can do is find the vector $Ax$ in the column space that is closest to $y$. This is the least squares problem below.
+
+\subsection{Linear Least Squares}
+Let $A$ be an $m\times n$ matrix with $m>n$ and let $y\in\mathbb{R}^m$. The system $Ax=y$ usually has no exact solution when there are more equations than unknowns. The least squares solution is the vector that minimizes the length of the residual~\cite{anton}:
+\begin{equation}\label{eq1}
+\hat{x} = \arg\min_{x} \lVert Ax - y\rVert_2^2 .
+\end{equation}
+Geometrically, $A\hat{x}$ is the orthogonal projection of $y$ onto the column space of $A$, so the residual $y-A\hat{x}$ is orthogonal to every column of $A$. Writing this condition as $A^T(y-A\hat{x})=0$ gives the normal equations
+\begin{equation}\label{eq2}
+A^TA\hat{x} = A^Ty .
+\end{equation}
+If the columns of $A$ are linearly independent, $A^TA$ is invertible and the solution is unique.
+
+The fitted coefficients also come with an uncertainty. If the errors are independent with the same variance, an estimate of that variance is $s^2 = \lVert y-A\hat{x}\rVert^2/(m-n)$, and the covariance matrix of $\hat{x}$ is $s^2(A^TA)^{-1}$~\cite{golub}. The square root of each diagonal entry is the standard error of that coefficient. These standard errors are used later to decide whether a term in the model can be trusted.
+
+\subsection{The Problem with Normal Equations}
+Solving \eqref{eq2} directly is simple, but it can lose accuracy. The condition number of $A^TA$ is the square of the condition number of $A$~\cite{trefethen}:
+\begin{equation}\label{eq3}
+\kappa(A^TA) = \kappa(A)^2 .
+\end{equation}
+So if $A$ is moderately ill-conditioned, $A^TA$ can be badly ill-conditioned, and rounding errors are amplified. A QR decomposition avoids forming $A^TA$ at all.
+
+\subsection{QR Decomposition}
+Any $m\times n$ matrix $A$ with independent columns can be written as $A=QR$, where $Q$ is an $m\times m$ orthogonal matrix ($Q^TQ=I$) and $R$ is $m\times n$ with an upper triangular $n\times n$ block $R_1$ on top and zeros below~\cite{anton,trefethen,munirqr}. Since multiplying by $Q^T$ does not change length,
+\begin{equation}\label{eq4}
+\lVert Ax-y\rVert_2 = \lVert Rx - Q^Ty\rVert_2 .
+\end{equation}
+Split $Q^Ty$ into two parts, $c_1$ with the first $n$ entries and $c_2$ with the remaining $m-n$ entries. The first $n$ rows of $Rx-Q^Ty$ can be made zero, and the last $m-n$ rows cannot be changed by $x$. The least squares solution is therefore found from the triangular system
+\begin{equation}\label{eq5}
+R_1\hat{x} = c_1
+\end{equation}
+by back substitution, and $\lVert c_2\rVert$ is the norm of the final residual.
+
+The QR form also makes the standard errors cheap. Since $A^TA = R_1^TQ^TQR_1 = R_1^TR_1$, the covariance matrix is $s^2(R_1^TR_1)^{-1}$, and $s^2 = \lVert c_2\rVert^2/(m-n)$. Nothing needs to be computed from $A^TA$ directly.
+
+\subsection{Householder Reflections}
+One way to compute $R$ is with Householder reflections~\cite{householder}. For a nonzero vector $v$, the matrix
+\begin{equation}\label{eq6}
+H = I - \frac{2vv^T}{v^Tv}
+\end{equation}
+is called a Householder reflection. It reflects any vector across the hyperplane orthogonal to $v$. To send a vector $x$ to a multiple of $e_1$, choose
+\begin{equation}\label{eq7}
+\alpha = -\operatorname{sign}(x_1)\lVert x\rVert_2, \qquad v = x - \alpha e_1 .
+\end{equation}
+
+\begin{proposition}
+Let $H$ be given by \eqref{eq6}. Then $H$ is symmetric and orthogonal, and for any nonzero $x$, with $\alpha$ and $v$ as in \eqref{eq7}, $Hx=\alpha e_1$.
+\end{proposition}
+\begin{IEEEproof}
+$H^T=H$ because $vv^T$ is symmetric. For orthogonality,
+\begin{equation}\label{eq8}
+H^TH = I - \frac{4vv^T}{v^Tv} + \frac{4v(v^Tv)v^T}{(v^Tv)^2} = I .
+\end{equation}
+Since $\lVert x\rVert=|\alpha|$, we have $v^Tv = 2(\lVert x\rVert^2-\alpha x_1)$ and $v^Tx = \lVert x\rVert^2-\alpha x_1$, so $Hx = x - 2v(v^Tx)/(v^Tv) = x - v = \alpha e_1$.
+\end{IEEEproof}
+
+The sign of $\alpha$ is chosen opposite to $x_1$ so that no cancellation happens when $v$ is computed~\cite{trefethen}. Applying this to the first column of $A$, then to the lower part of the second column, and so on, gives
+\begin{equation}\label{eq9}
+H_n\cdots H_2H_1A = R, \qquad Q = H_1H_2\cdots H_n .
+\end{equation}
+Householder QR is backward stable, so it is a standard method for least squares problems~\cite{trefethen,golub}.
+
+Another common way to get $Q$ is the Gram-Schmidt process, which is the method used in the IF2123 lectures~\cite{munirqr,anton}. Classical Gram-Schmidt subtracts from each column its projections onto the earlier $q$ vectors, all computed from the original column. Modified Gram-Schmidt subtracts them one at a time from the updated column. In exact arithmetic all three methods give the same $Q$ and $R$. In floating point, the $Q$ from Gram-Schmidt can slowly lose orthogonality when $A$ is ill-conditioned, while Householder keeps $Q$ orthogonal to machine precision~\cite{trefethen}. Householder QR for least squares costs about $2mn^2-2n^3/3$ flops, about twice the cost of the normal equations when $m\gg n$~\cite{golub}. For the small problems here, the cost does not matter.
+
+\subsection{Riegel's Formula}
+Riegel~\cite{riegel} observed that the best time $T$ for a distance $D$ follows a power law
+\begin{equation}\label{eq10}
+T = aD^b
+\end{equation}
+where $a$ is a scale constant and $b$ is often called the fatigue exponent. For world records in running he found $b$ close to 1.06. If $b=1$, pace would not change with distance. A larger $b$ means pace drops faster as the distance grows. Taking the natural logarithm turns \eqref{eq10} into a linear equation in the unknowns $\ln a$ and $b$:
+\begin{equation}\label{eq11}
+\ln T = \ln a + b\ln D .
+\end{equation}
+
+\subsection{Effect of Grade on Running}
+Grade is the height change divided by horizontal distance. Minetti et al.~\cite{minetti} measured the energy cost of running on a treadmill from $-45\%$ to $+45\%$ grade. Near flat ground the cost rises roughly linearly with grade, and it curves at steeper slopes. For the small grades on city roads, a linear model of pace against grade is a reasonable first approximation.
+
+\section{Mathematical Analysis of the Models}
+Both running models can be written as an overdetermined system $Ax=y$. This section builds the two matrices, shows how a route prediction follows from them, and works through the smaller system by hand.
+
+\subsection{Distance Model as a Least Squares Problem}
+Using \eqref{eq11} for the seven distances gives a $7\times 2$ system with
+\begin{equation}\label{eq12}
+A = \begin{bmatrix} 1 & \ln D_1\\ \vdots & \vdots\\ 1 & \ln D_7\end{bmatrix},\quad
+x = \begin{bmatrix}\ln a\\ b\end{bmatrix},\quad
+y = \begin{bmatrix}\ln T_1\\ \vdots\\ \ln T_7\end{bmatrix}.
+\end{equation}
+
+\subsection{Grade Model as a Least Squares Problem}
+Each run had a different purpose and effort, so the average pace differs from run to run. To keep this from mixing with the grade effect, each run $k$ gets its own intercept $a_k$:
+\begin{equation}\label{eq14}
+p_i = a_{k(i)} + \beta g_i + \varepsilon_i
+\end{equation}
+where $k(i)$ is the run that segment $i$ belongs to and $\beta$ is the grade coefficient, shared by all runs. In matrix form, $A$ has 351 rows and 7 columns. The first six columns are 0/1 indicators of the run, and the last column holds the grades. I also tried a quadratic term $\gamma g_i^2$, but its standard error was larger than the estimate, so the final model is linear.
+
+Writing the model with one intercept per run is the same as subtracting the mean pace of each run from its segments and fitting a line through the origin. The indicator columns are orthogonal to each other, so the first six Householder steps mostly deal with them, and the last step isolates the part of the grade column that is not explained by the run means.
+
+\subsection{Route Prediction}
+To predict a route of length $L$, the flat time is first taken from \eqref{eq10} with $D=L$. Then the grade correction is added. If the route is split into segments of length $\ell_i$ meters with grade $g_i$, the extra time from \eqref{eq14} is
+\begin{equation}\label{eq15}
+\Delta T = \sum_i \frac{\beta g_i\ell_i}{1000} = \frac{\beta\,\Delta z}{1000}
+\end{equation}
+because $g_i\ell_i$ is the height change of segment $i$, and the sum of all height changes is the net change $\Delta z$ between start and finish. So, for a linear model, only the start and finish altitude matter, not the shape of the route.
+
+\subsection{A Worked Example: Distance Model}
+The distance model is small enough to follow by hand. The first column of $A$ in \eqref{eq12} is all ones, so $x=(1,\dots,1)^T$ has $\lVert x\rVert=\sqrt7=2.6458$ and $x_1=1>0$. By \eqref{eq7}, $\alpha=-2.6458$ and $v=(3.6458,1,1,1,1,1,1)^T$, and $H_1$ sends the first column to $-\sqrt7\,e_1$. After $H_1$, the second column becomes $(-19.9481,\allowbreak -0.4242,\allowbreak -0.2073,\allowbreak 0.2683,\allowbreak 0.9618,\allowbreak 1.4022,\allowbreak 2.0953)^T$. The second reflection works on the last six entries, whose norm is 2.7525, and since the first of them is negative, $\alpha=+2.7525$. The top block of $R$ and the first two entries of $Q^Ty$ are therefore
+\begin{equation}\label{eq16}
+R_1 = \begin{bmatrix}-2.6458 & -19.9481\\ 0 & 2.7525\end{bmatrix},\qquad
+c_1 = \begin{bmatrix}-16.9890\\ 3.2698\end{bmatrix}.
+\end{equation}
+Back substitution gives $b = 3.2698/2.7525 = 1.188$ and then $\ln a = (-16.9890 + 19.9481\,b)/(-2.6458) = -2.535$, so $a=0.0792$. The remaining residual norm $\lVert c_2\rVert$ is 0.142. In the log scale $R^2=0.998$, so the power law fits my best efforts very well. Table~\ref{tab:best} compares the fitted times with the actual ones, and Fig.~\ref{fig:riegel} shows the fit.
+
+From Section II-C, $s=\lVert c_2\rVert/\sqrt5=0.0637$ and the standard error of $b$ is $s/|r_{22}| = 0.0637/2.7525 = 0.023$. With five degrees of freedom the 95\% interval for $b$ is about 1.13 to 1.25. Riegel's value 1.06 is outside this interval, so the difference is not just noise in the fit.
+
+
+\section{Methodology}
+\subsection{Data Source}
+All runs were recorded with the Strava app on a phone, without a watch. Strava stores time, distance, and altitude for each point of a run. Because a phone has no barometer, the altitude is the corrected elevation from Strava's elevation basemap~\cite{strava}, not a measurement by my own device. The data was read through the Strava connector on 13 and 18 December 2026.
+
+Out of 178 runs, 49 were in Bandung. Many of them were on the flat track at Sabuga, which says nothing about grade. For the grade model I chose six road runs, listed in Table~\ref{tab:runs}. Each stream was downloaded with 100 points per run, which gives about 50 to 80~m between points.
+
+Before choosing the two models above, I tried the most direct approach: one row per run, predicting the average pace of the run from its date, the logarithm of its distance, and its elevation gain per kilometer. This regression on all 178 runs gave $R^2=0.08$, and its predictions for November and December were no better than the mean of the last ten runs. The reason is that the runs mix easy runs, tempo runs, and interval sessions, so the average pace of a run says more about the training plan than about distance or hills. This is why the final method uses best efforts for distance and pace inside each run for grade.
+
+\begin{table}[htbp]
+\caption{Road Runs Used for the Grade Model}
+\label{tab:runs}
+\centering\footnotesize
+\begin{tabular}{llrrr}
+\toprule
+Date & Area & km & Segments & Net $\Delta z$ (m)\\
+\midrule
+25 Sep 2026 & Dago (down) & 8.10 & 69 & $-118$\\
+17 Oct 2026 & Coblong & 6.72 & 62 & $-65$\\
+28 Oct 2026 & Merdeka & 5.01 & 45 & $-5$\\
+15 Nov 2026 & Coblong & 5.56 & 54 & $-28$\\
+28 Nov 2026 & Dago (down) & 7.22 & 67 & $-94$\\
+11 Dec 2026 & Citarum & 6.08 & 54 & $-4$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Best Efforts}
+Strava keeps a best effort for standard distances. I used the best times for 400~m, 1/2 mile, 1~km, 1 mile, 2 miles, 5~km, and 10~km. One run on 28 October 2026 had a GPS glitch with a top speed of 14~m/s, so its 1/2 mile, 1~km, mile, and 2 mile efforts were replaced with the next best effort. This set is called the clean set below.
+
+\subsection{Segmentation and Filtering}
+Each run was cut into 100~m segments. The time and altitude at each segment boundary were found by linear interpolation along distance. If the stream has points $(d_j,t_j,z_j)$ for distance, time, and altitude, and a boundary $s$ lies between $d_j$ and $d_{j+1}$, the time at that boundary is
+\begin{equation}\label{eq13}
+t(s) = t_j + (s-d_j)\frac{t_{j+1}-t_j}{d_{j+1}-d_j}
+\end{equation}
+and the altitude is found in the same way. Segments shorter than 100~m at the end of a run are dropped. For segment $i$, the pace $p_i$ in s/km is the segment time divided by 0.1~km, and the grade $g_i$ is the altitude change divided by 100~m.
+
+Segments with pace outside 3:00 to 9:00 per km were removed, because they contain stops, walking, or GPS errors. Segments with $|g_i|>15\%$ were also removed. This left 351 of 385 segments. The grades range only from $-4.5\%$ to $+2.8\%$, and most of them are downhill.
+
+\subsection{Numerical Representation}
+All numbers are stored as 64-bit floating point values (NumPy \texttt{float64}), which carry about 16 significant digits. With this precision the main risk is not the size of the numbers but the conditioning of the matrices. Forming $A^TA$ squares the condition number, as shown in \eqref{eq3}, and the Gram-Schmidt process can lose orthogonality on ill-conditioned columns. For these reasons every least squares problem in this paper is solved with Householder QR, and the results are checked against \texttt{numpy.linalg.lstsq}.
+
+\section{Implementation and Experiments}
+\subsection{Code}
+The method was written in Python with NumPy. The QR decomposition uses my own function that applies \eqref{eq6} and \eqref{eq7} column by column, then solves \eqref{eq5} by back substitution. NumPy was used only for basic vector operations and to check the results against \texttt{numpy.linalg.lstsq}. A short version of the solver is shown below.
+\begin{lstlisting}[language=Python]
+def householder_qr(A):
+    m, n = A.shape
+    Q = np.eye(m)
+    for k in range(n):
+        x = A[k:, k]
+        alpha = -np.copysign(norm(x), x[0])
+        v = x.copy()
+        v[0] -= alpha
+        v /= norm(v)
+        A[k:, :] -= 2*np.outer(v, v @ A[k:, :])
+        Q[:, k:] -= 2*np.outer(Q[:, k:] @ v, v)
+    return Q, A
+\end{lstlisting}
+
+The full source of the linear algebra module is given in the appendix. The complete program, the dataset, the test cases, and the video demonstration are available in the public repository at \url{https://github.com/mobyy17/running-time-qr}. The folder contains three main scripts: \texttt{train.py} fits both models and saves them, \texttt{evaluate.py} runs the out-of-sample test and the numerical checks, and \texttt{predict.py} predicts the time for any route from its distance and net elevation change.
+
+Fig.~\ref{fig:train} shows the output of \texttt{train.py}, which fits both models on the training data.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/term_train.png}
+\caption{Output of the training program.}
+\label{fig:train}
+\end{figure}
+
+\subsection{Results: Distance Model}
+To see how well the power law predicts a distance it has not seen, I ran a leave-one-out test: each distance was removed, the model was refitted on the other six, and the removed time was predicted. The errors were $+16.4\%$ for 400~m, $-10.0\%$ for 1/2 mile, $-4.4\%$ for 1~km, $-3.4\%$ for 1 mile, $+4.0\%$ for 2 miles, $+8.1\%$ for 5~km, and $-4.9\%$ for 10~km, and the exponent stayed between 1.157 and 1.200. The largest errors are at the ends, which is expected, since leaving out an end point turns the prediction into an extrapolation. The 10~km case is the most relevant one for the test run: fitted only up to 5~km, the model predicts 72:39 for 10~km against an actual 76:25.
+
+\begin{table}[htbp]
+\caption{Best Efforts and Fitted Times (Clean Set)}
+\label{tab:best}
+\centering\footnotesize
+\begin{tabular}{lrrr}
+\toprule
+Distance & Actual (s) & Fitted (s) & Error\\
+\midrule
+400 m & 90 & 98 & $+9\%$\\
+1/2 mile & 243 & 224 & $-8\%$\\
+1 km & 301 & 290 & $-4\%$\\
+1 mile & 526 & 511 & $-3\%$\\
+2 miles & 1127 & 1164 & $+3\%$\\
+5 km & 1855 & 1963 & $+6\%$\\
+10 km & 4585 & 4473 & $-2\%$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_riegel.png}
+\caption{Best efforts and the fitted power law on log-log axes. The dashed line is Riegel's exponent 1.06 scaled from the 10~km time.}
+\label{fig:riegel}
+\end{figure}
+
+The exponent 1.188 is much larger than Riegel's 1.06. My pace drops faster with distance than the pace of the world record holders in~\cite{riegel}. This makes sense for a recreational runner with little long-distance training: short efforts are relatively strong, and endurance is the weak part. If the glitchy efforts are kept, the exponent becomes 1.238, which shows that the result is sensitive to a few wrong points when there are only seven data points.
+
+\subsection{Results: Grade Model}
+Solving \eqref{eq14} with Householder QR gives $\beta = 847$~s/km per unit grade, with a standard error of 190 ($t\approx4.5$). In plain units, each 1\% of grade adds about 8.5~s/km. The run intercepts range from 364~s/km (6:04/km) to 459~s/km (7:39/km). Fig.~\ref{fig:grade} shows the segments after the run intercept is removed.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_grade.png}
+\caption{Pace of 351 segments minus the intercept of their run, against grade. The line is the fitted slope.}
+\label{fig:grade}
+\end{figure}
+
+The grade explains only a small part of the variation inside a run: the within-run $R^2$ is 0.055, and the RMS residual is 51~s/km. GPS noise, traffic lights, and turns all add scatter that grade cannot explain. The slope is still clearly different from zero. It is about half of the slope from Minetti's energy cost data~\cite{minetti} near 0\%, which predicts about $+5.5\%$ in pace for $+1\%$ grade, against about $+1.7\%$ in my data. Part of the difference may come from the smoothed basemap elevation, which flattens short slopes, and part from the fact that on downhills I did not push harder.
+
+The quadratic model gave $\gamma=-6800$ with a standard error of 12000. With grades between $-4.5\%$ and $+2.8\%$, there is not enough curvature in the data to estimate this term, so it was dropped.
+
+The choice of 100~m segments is also a parameter. With 50~m segments the slope is 711 (SE 130, 685 segments), with 200~m it is 839 (SE 236), and with 300~m it is 1025 (SE 296). The 50~m value is not fully trustworthy, because the stream points are 50 to 80~m apart, so many 50~m segments are pure interpolation, which smooths the grade. All values are within about one standard error of 847, so the conclusion does not depend on this choice.
+
+The run intercepts matter. If all runs share one intercept, the slope drops to 628~s/km per unit grade with a standard error of 205, and $R^2$ is only 0.026. The two Dago runs are mostly downhill and were also run at different efforts, so without separate intercepts part of the effort difference leaks into the grade term.
+
+\subsection{Out-of-Sample Test}
+On 18 December 2026 I ran 21.5~km from ITB Ganesha to ITB Jatinangor through Surapati, Suci, A.~H. Nasution, Cibiru, and Cileunyi. The run was not used in fitting. Strava recorded a moving time of 3:00:04 and an elapsed time of 3:20:47, so about 21 minutes were spent stopped. The altitude went from 768~m to 724~m, so $\Delta z=-44$~m.
+
+From \eqref{eq10}, the flat prediction with the clean fit is 3:05:07. From \eqref{eq15}, the grade correction is $847\times(-43.9)/1000\approx-37$~s. The final prediction is 3:04:30. Table~\ref{tab:pred} compares it with other options.
+
+\begin{table}[htbp]
+\caption{Prediction for the 21.5~km Run (Actual Moving Time 3:00:04)}
+\label{tab:pred}
+\centering\footnotesize
+\begin{tabular}{lrr}
+\toprule
+Model & Prediction & Error\\
+\midrule
+Riegel, $b=1.06$, 10 km time, + grade & 2:51:25 & $-4.8\%$\\
+All efforts, $b=1.238$, + grade & 3:08:12 & $+4.5\%$\\
+Clean set, $b=1.188$, flat & 3:05:07 & $+2.8\%$\\
+Clean set, $b=1.188$, + grade & 3:04:30 & $+2.5\%$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The comparison is made with moving time, because the model was fitted on running effort and does not know about stops. The full model is 4.4 minutes too slow ($+2.5\%$). The classic exponent 1.06 from my 10~km time is too fast by a larger margin ($-4.8\%$). For this route the grade correction is small, because the net drop is only 44~m over 21.5~km.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_route.png}
+\caption{Elevation profile of the 21.5~km test run from ITB Ganesha (left) to ITB Jatinangor (right), from Strava corrected elevation.}
+\label{fig:route}
+\end{figure}
+
+Fig.~\ref{fig:route} shows why the net drop understates the hills on this route. The run first goes down almost 90~m to the east of the city, then climbs about 45~m near Cileunyi and Jatinangor. A linear model counts these as canceling, while my legs did not.
+
+After the test run, I also refitted the grade model with the new run included. The new run alone gives $\beta=295$ with a standard error of 291, which is not significant, and all seven runs together give $\beta=697$ with a standard error of 159 over 505 segments. The estimate moved down but stayed within about one standard error of the original value, and the effect on the prediction for this route is less than 10~s.
+
+Strava also reports best efforts inside the test run. For example, the fastest 10~km inside it was 1:13:27, while the clean fit predicts 1:14:33. These efforts are based on elapsed time, so the longer ones include stops and are not a fair test, but the 10~km agreement within 1.5\% is a sign that the fitted curve is in the right range.
+
+As a simple use of \eqref{eq15}, a 10~km route with no net change takes 74:33 on the clean fit. The same distance with a net drop of 100~m, such as a run from Dago down to the city center, is about 85~s faster, and the reverse direction is about 85~s slower. A 200~m climb adds almost three minutes.
+
+Fig.~\ref{fig:pred} shows the same calculation with \texttt{predict.py} for the uphill case.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/term_pred.png}
+\caption{Prediction for a 10~km route with a net climb of 100~m.}
+\label{fig:pred}
+\end{figure}
+
+\subsection{Numerical Check}
+For both problems the results from my QR solver agree with \texttt{numpy.linalg.lstsq} to within about $10^{-11}$. The condition numbers show why QR is preferred. For the grade model, $\kappa(A)=30.4$ while $\kappa(A^TA)=924$. For the distance model, $\kappa(A)=56.6$, so $\kappa(A^TA)$ is about 3200. These matrices are small and well-behaved, so the normal equations would also work here, but the difference grows quickly for larger and more correlated design matrices.
+
+I also compared the orthogonality of $Q$ from classical Gram-Schmidt, modified Gram-Schmidt, and my Householder code, measured as $\lVert Q^TQ-I\rVert_2$. Besides the two real design matrices, I added an artificial ill-conditioned one: the columns $1, \ln D, (\ln D)^2, (\ln D)^3, (\ln D)^4$ for the seven best-effort distances. Table~\ref{tab:orth} shows the result.
+
+\begin{table}[htbp]
+\caption{Loss of Orthogonality $\lVert Q^TQ-I\rVert_2$}
+\label{tab:orth}
+\centering\footnotesize
+\begin{tabular}{lrrrr}
+\toprule
+Matrix & $\kappa(A)$ & CGS & MGS & Householder\\
+\midrule
+Grade, linear & 30.4 & 1.4e$-$15 & 1.4e$-$15 & 1.3e$-$15\\
+Grade, quadratic & 1.9e3 & 1.5e$-$15 & 1.5e$-$15 & 1.3e$-$15\\
+Polynomial in $\ln D$ & 2.8e7 & 8.6e$-$9 & 3.9e$-$12 & 7.3e$-$16\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For the real problems all three methods are equally good, because the matrices are well-conditioned. For the polynomial matrix with $\kappa\approx2.8\times10^7$, classical Gram-Schmidt loses about seven digits of orthogonality and modified Gram-Schmidt about four, while Householder stays at machine precision. This matches the theory in Section II-F and is the reason Householder was chosen even though the problems in this paper do not strictly need it.
+
+Fig.~\ref{fig:eval} shows the full output of \texttt{evaluate.py}, which produces the out-of-sample result, the leave-one-out errors, and the numerical checks above in one run.
+
+\begin{figure*}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/term_eval.png}
+\caption{Output of the evaluation program on the test run and the numerical checks.}
+\label{fig:eval}
+\end{figure*}
+
+\subsection{Test Cases}
+To check the implementation, I prepared thirteen test cases in \texttt{run\_testcases.py}. Seven of them test the linear algebra directly: $QR$ must reproduce $A$, $Q$ must be orthogonal, $R$ must be upper triangular, the least squares solution must match NumPy, a single reflection must send $(3,4)$ to $(-5,0)$, the matrix $R_1$ must match the worked example in Section III-D, and a small line fit through $(1,1)$, $(2,2)$, $(3,2)$ must give $y = 2/3 + x/2$. The other six are route predictions with known answers, from a 5~km flat run to the Jatinangor test run. All of them pass, as shown in Fig.~\ref{fig:tests}.
+
+\begin{figure*}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/term_tests.png}
+\caption{Output of the test cases.}
+\label{fig:tests}
+\end{figure*}
+
+\subsection{Analysis of Results}
+The experiments above show several clear patterns:
+\begin{itemize}
+\item A personal power law describes my best efforts far better than the general one. The fitted exponent 1.188 is stable under leave-one-out (1.157 to 1.200), and its 95\% interval excludes 1.06.
+\item Grade has a real but small effect on my pace, about 8.5~s/km per 1\%. It is significant ($t\approx4.5$), robust to the segment length, and only appears clearly when each run gets its own intercept.
+\item On the 21.5~km test run the combined prediction was off by $+2.5\%$, closer than the classic exponent ($-4.8\%$). Most of the gain comes from the distance model, because the net drop of this route is small.
+\item Householder QR gave the same answers as NumPy to about $10^{-11}$ and kept $Q$ orthogonal to machine precision even where Gram-Schmidt lost up to seven digits.
+\end{itemize}
+
+\subsection{Limitations}
+The experiment covers one runner, six road runs, and one test run, so the results describe my running in Bandung and not runners in general. The distance model was fitted only up to 10~km, so the half marathon prediction is an extrapolation, and a single test run cannot show that the error is usually around 2.5\%. The grade data is narrow and mostly downhill, so the model says nothing about steep climbs such as the road up to Dago Pakar. The elevation comes from a basemap and the phone GPS is noisy. In one run the altitude dropped 5~m within 40~m, which is not real. Finally, because the model is linear in grade, a route that goes down and then up the same hill gets no correction at all, even though in reality it costs time.
+
+
+\section{Conclusion}
+Through this paper, a personal running time predictor for Bandung routes was built from two least squares models, both solved with a Householder QR decomposition written from scratch. The main conclusions are:
+\begin{itemize}
+\item Riegel's power law becomes a linear least squares problem after a log transform. For my best efforts it fits with $R^2=0.998$ in log scale, but with an exponent of 1.188 instead of 1.06, so my pace drops faster with distance than a world record holder's.
+\item The effect of grade can be written as a linear system with one indicator column per run. Each 1\% of grade adds about 8.5~s/km, roughly half of what Minetti's data suggests, and a quadratic term could not be estimated from grades between $-4.5\%$ and $+2.8\%$.
+\item The combined model predicted 3:04:30 for the 21.5~km run to Jatinangor against a moving time of 3:00:04, an error of $+2.5\%$, while the classic exponent missed by $-4.8\%$.
+\item Householder QR is the safer choice for least squares. It avoids the squared condition number of the normal equations and keeps $Q$ orthogonal where Gram-Schmidt does not.
+\end{itemize}
+
+Several things are left open. The most useful next step would be to record two or three runs on real climbs of 5\% or more, so that the quadratic term, or separate slopes for uphill and downhill, can be estimated. That would also fix the problem that a linear model only sees the net height change. The streams should be downloaded at full resolution instead of 100 points per run, and the prediction should be tested on more routes and on races, where the effort is known to be maximal.
+
+\section*{Appendix}
+The linear algebra module used for every fit in this paper (\texttt{linalg\_qr.py}):
+\begin{lstlisting}[language=Python,numbers=left,numberstyle=\tiny,numbersep=4pt,xleftmargin=1.4em,breaklines=true]
+"""Householder QR and least squares, written from scratch (NumPy only for arrays)."""
+import numpy as np
+
+
+def householder_qr(A):
+    """Return Q (m x m) and R (m x n) with A = Q R, using Householder reflections."""
+    A = np.array(A, dtype=float)
+    m, n = A.shape
+    Q = np.eye(m)
+    for k in range(n):
+        x = A[k:, k]
+        normx = np.sqrt(x @ x)
+        if normx == 0:
+            continue
+        alpha = -normx if x[0] >= 0 else normx      # alpha = -sign(x1) ||x||
+        v = x.copy()
+        v[0] -= alpha                               # v = x - alpha e1
+        v /= np.sqrt(v @ v)
+        A[k:, :] -= 2.0 * np.outer(v, v @ A[k:, :])   # H A
+        Q[:, k:] -= 2.0 * np.outer(Q[:, k:] @ v, v)   # Q H
+    return Q, A
+
+
+def back_substitute(R, c):
+    n = R.shape[1]
+    x = np.zeros(n)
+    for i in range(n - 1, -1, -1):
+        x[i] = (c[i] - R[i, i + 1:n] @ x[i + 1:n]) / R[i, i]
+    return x
+
+
+def lstsq_qr(A, y):
+    """Least squares solution of A x = y. Returns x, standard errors, residual norm."""
+    A = np.asarray(A, float)
+    y = np.asarray(y, float)
+    m, n = A.shape
+    Q, R = householder_qr(A)
+    c = Q.T @ y
+    R1, c1, c2 = R[:n, :n], c[:n], c[n:]
+    x = back_substitute(R1, c1)
+    s2 = (c2 @ c2) / (m - n) if m > n else float("nan")
+    R1inv = np.linalg.inv(R1)
+    se = np.sqrt(s2 * np.sum(R1inv ** 2, axis=1))   # diag of s^2 (R1^T R1)^-1
+    return x, se, float(np.sqrt(c2 @ c2))
+
+
+def classical_gs(A):
+    A = np.asarray(A, float)
+    m, n = A.shape
+    Q = np.zeros((m, n))
+    for j in range(n):
+        v = A[:, j].copy()
+        for i in range(j):
+            v -= (Q[:, i] @ A[:, j]) * Q[:, i]
+        Q[:, j] = v / np.linalg.norm(v)
+    return Q
+
+
+def modified_gs(A):
+    V = np.asarray(A, float).copy()
+    m, n = V.shape
+    Q = np.zeros((m, n))
+    for j in range(n):
+        Q[:, j] = V[:, j] / np.linalg.norm(V[:, j])
+        for k in range(j + 1, n):
+            V[:, k] -= (Q[:, j] @ V[:, k]) * Q[:, j]
+    return Q
+\end{lstlisting}
+
+\section*{Attachment}
+The source code (\texttt{running-qr/}), the dataset, the figures, the paper source (\texttt{docs/makalah.tex}), and the video script (\texttt{docs/video\_script.md}) are available at \url{https://github.com/mobyy17/running-time-qr}.
+
+\section*{Acknowledgment}
+I would like to formally thank those who helped me finish this paper. A special thanks to:
+\begin{enumerate}
+\renewcommand{\labelenumi}{\theenumi)}
+\item Allah SWT and Prophet Muhammad PBUH.
+\item Both of the writer's parents.
+\item Lecturer of IF2123 Linear Algebra and Geometry, Rinaldi Munir.
+\item My Girlfriend.
+\item PIXEL (HMIF'25).
+\end{enumerate}
+
+\begin{thebibliography}{9}
+\bibitem{riegel} P. S. Riegel, ``Athletic records and human endurance,'' \emph{American Scientist}, vol. 69, no. 3, pp. 285--290, May--Jun. 1981.
+\bibitem{anton} H. Anton and C. Rorres, \emph{Elementary Linear Algebra: Applications Version}, 11th ed. Hoboken, NJ, USA: Wiley, 2014.
+\bibitem{trefethen} L. N. Trefethen and D. Bau, III, \emph{Numerical Linear Algebra}. Philadelphia, PA, USA: SIAM, 1997.
+\bibitem{householder} A. S. Householder, ``Unitary triangularization of a nonsymmetric matrix,'' \emph{Journal of the ACM}, vol. 5, no. 4, pp. 339--342, 1958.
+\bibitem{golub} G. H. Golub and C. F. Van Loan, \emph{Matrix Computations}, 4th ed. Baltimore, MD, USA: Johns Hopkins University Press, 2013.
+\bibitem{minetti} A. E. Minetti, C. Moia, G. S. Roi, D. Susta, and G. Ferretti, ``Energy cost of walking and running at extreme uphill and downhill slopes,'' \emph{Journal of Applied Physiology}, vol. 93, no. 3, pp. 1039--1046, 2002.
+\bibitem{strava} Strava, ``Elevation on Strava FAQs,'' Strava Support. [Online]. Available: \url{https://support.strava.com/en-us/articles/15402093-elevation-on-strava-faqs}, Accessed: Dec. 20, 2026.
+\bibitem{munirvektor} R. Munir, ``Vektor di Ruang Euclidean (Bagian 1), Bahan Kuliah IF2123 Aljabar Linier dan Geometri,'' [Online]. Available: \url{https://informatika.stei.itb.ac.id/~rinaldi.munir/AljabarGeometri/2025-2026/Algeo-11-Vektor-di-Ruang-Euclidean-Bag1-2025.pdf}, Accessed: Dec. 20, 2026.
+\bibitem{munirqr} R. Munir, ``Dekomposisi QR, Bahan Kuliah IF2123 Aljabar Linier dan Geometri,'' [Online]. Available: \url{https://informatika.stei.itb.ac.id/~rinaldi.munir/AljabarGeometri/2025-2026/Algeo-24-Dekomposisi-QR-2025.pdf}, Accessed: Dec. 20, 2026.
+\end{thebibliography}
+
+\noindent\begin{minipage}{\linewidth}
+\begin{center}\textsc{Pernyataan}\end{center}
+Dengan ini saya menyatakan bahwa makalah yang saya tulis ini adalah tulisan saya sendiri, bukan saduran, atau terjemahan dari makalah orang lain, dan bukan plagiasi.
+
+\vspace{1em}
+\noindent Bandung, 21 Desember 2026
+
+\vspace{0.5em}
+\noindent\IfFileExists{figures/ttd.png}{\includegraphics[height=1.6cm]{figures/ttd.png}}{\rule{0pt}{1.6cm}}
+
+\noindent Muhammad Rafiif Ansyadya -- 13525037
+
+\end{minipage}
+
+\end{document}

@@ -1,0 +1,11 @@
+{
+  "_note": "Expected values come from model.json trained on data/ (b = 1.188, beta = 847). Times in seconds.",
+  "predict": [
+    {"name": "5 km flat (track Sabuga)",               "km": 5.0,    "dz": 0,     "expected_s": 1963},
+    {"name": "10 km flat",                             "km": 10.0,   "dz": 0,     "expected_s": 4473},
+    {"name": "10 km downhill, Dago -> city (-100 m)",  "km": 10.0,   "dz": -100,  "expected_s": 4389},
+    {"name": "10 km uphill, city -> Dago (+100 m)",    "km": 10.0,   "dz": 100,   "expected_s": 4558},
+    {"name": "Half marathon flat",                     "km": 21.097, "dz": 0,     "expected_s": 10859},
+    {"name": "Ganesha -> Jatinangor (test run)",       "km": 21.5018,"dz": -43.9, "expected_s": 11070, "actual_moving_s": 10804}
+  ]
+}
