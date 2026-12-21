@@ -24,3 +24,6 @@ Thumbs.db
 
 # Jupyter
 .ipynb_checkpoints/
+
+# Local-only video script
+docs/video_script.md

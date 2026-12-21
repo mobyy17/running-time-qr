@@ -24,7 +24,6 @@ The project fits two least-squares models from personal Strava data, both solved
 ├── docs/
 │   ├── makalah.pdf          # paper (9 pages)
 │   ├── makalah.tex          # LaTeX source
-│   ├── video_script.md      # 17–19 minute video script + test case explanations
 │   └── figures/             # paper figures
 ├── running-qr/
 │   ├── src/
@@ -58,11 +57,10 @@ python predict.py --km 10 --dz -100              # distance in km, net elevation
 python predict.py --stream data/test_run_2026-12-18.json
 ```
 
-## Paper and video
+## Paper
 
 - Paper: [docs/makalah.pdf](docs/makalah.pdf)
 - LaTeX source: [docs/makalah.tex](docs/makalah.tex)
-- Video script: [docs/video_script.md](docs/video_script.md)
 
 ## Data
 
